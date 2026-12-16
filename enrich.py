@@ -85,6 +85,21 @@ def _has_zero_day_keyword(text):
     return any(kw.lower() in lower for kw in config.ZERO_DAY_KEYWORDS)
 
 
+def _cve_needs_cvss(cve, text, kev_map, epss_map):
+    """Lohnt sich eine (langsame) NVD-Abfrage für diese CVE?
+
+    Nur "akute" CVE: in CISA KEV, mit hohem EPSS oder die uns konkret
+    betreffen. So bleibt der Tageslauf schnell, auch bei großen Feeds
+    wie Microsoft MSRC.
+    """
+    if cve in kev_map:
+        return True
+    score = epss_map.get(cve)
+    if score is not None and score >= config.NVD_MIN_EPSS:
+        return True
+    return bool(match_applications(text))
+
+
 def _is_recent_kev(kev_date_added):
     if not kev_date_added:
         return False
@@ -104,12 +119,20 @@ def fetch_cvss_from_nvd(cves_missing):
     """
     if not config.NVD_ENABLED:
         return {}
+    batch = cves_missing[: config.NVD_MAX_CVES_PER_RUN]
+    if not batch:
+        return {}
+    if config.NVD_API_KEY:
+        print(f"  NVD: lade CVSS für {len(batch)} CVE ...")
+    else:
+        print(f"  NVD: lade CVSS für {len(batch)} CVE (~6 s pro CVE ohne API-Key, "
+              f"ca. {len(batch) * 6} s) ...")
     headers = {"User-Agent": "SecurityFeed/1.0"}
     if config.NVD_API_KEY:
         headers["apiKey"] = config.NVD_API_KEY
 
     results = {}
-    for cve in cves_missing[: config.NVD_MAX_CVES_PER_RUN]:
+    for cve in batch:
         url = f"https://services.nvd.nist.gov/rest/json/cves/2.0?cveId={cve}"
         try:
             resp = requests.get(url, headers=headers, timeout=30)
@@ -135,6 +158,7 @@ def fetch_cvss_from_nvd(cves_missing):
         # Rate-Limit ohne Key: ~5 Anfragen / 30 s. Konservativ warten.
         if not config.NVD_API_KEY:
             time.sleep(6.2)
+    print("  NVD: fertig.")
     return results
 
 
@@ -149,7 +173,7 @@ def classify():
 
     items = db.get_items_without_enrichment()
 
-    # Fehlende CVSS-Scores über NVD ergänzen (einmalig pro CVE).
+    # Fehlende CVSS-Scores über NVD ergänzen (nur akute CVE, einmalig pro CVE).
     cves_missing = set()
     for it in items:
         text = (it.get("title") or "") + " " + (it.get("summary") or "")
@@ -157,9 +181,7 @@ def classify():
         if not cves and it.get("cve"):
             cves = [it["cve"]]
         for c in cves:
-            # Nur der cvss_cache liefert den CVSS-Score; KEV/EPSS enthalten
-            # keinen CVSS und dürfen die NVD-Anreicherung nicht verhindern.
-            if c not in cvss_cache:
+            if c not in cvss_cache and _cve_needs_cvss(c, text, kev_map, epss_map):
                 cves_missing.add(c)
     if cves_missing:
         fetch_cvss_from_nvd(sorted(cves_missing))

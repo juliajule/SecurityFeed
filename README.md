@@ -72,8 +72,11 @@ Alles Persönliche steht in `config.py`:
   „Betrifft uns“ markiert (z. B. Microsoft MSRC → „Betrifft uns: Microsoft“).
   Feed-URLs ändern sich gelegentlich – bei Ausfall erscheint die Quelle oben
   rot, es geht aber nichts verloren.
-- **`NVD_API_KEY`** – optional. Ohne Key ist der CVSS-Abruf gedrosselt (es
-  werden trotzdem nur noch nicht bekannte Scores geladen und gecacht).
+- **`NVD_API_KEY`** – optional, aber empfohlen. Wird aus der Umgebungsvariable
+  `NVD_API_KEY` gelesen (nie in den Code eintragen). Ohne Key ist der
+  CVSS-Abruf stark gedrosselt (~6 s pro CVE), mit Key ~10× schneller. Es
+  werden nur noch unbekannte Scores geladen, und zwar nur für „akute“ CVE
+  (in KEV, hoher EPSS oder betrifft uns).
 
 ## So funktioniert die Einordnung
 

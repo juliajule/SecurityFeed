@@ -45,8 +45,15 @@ KEV_RECENT_DAYS = 14
 # ist deshalb gedrosselt und pro Lauf auf MAX_NVD_CVES begrenzt. Bereits
 # ermittelte Scores werden in der Datenbank gecacht und nie erneut geladen.
 NVD_ENABLED = True
-NVD_API_KEY = ""  # optional, erhöht das Rate-Limit deutlich
+# Der API-Key kommt aus der Umgebungsvariable NVD_API_KEY, damit er nie im
+# Code/Repository landet. Optional, erhöht das Rate-Limit deutlich (empfohlen).
+NVD_API_KEY = os.environ.get("NVD_API_KEY", "")
 NVD_MAX_CVES_PER_RUN = 50
+
+# CVSS wird nur für "akute" CVE über die (langsame) NVD-API geladen, damit der
+# Tageslauf schnell bleibt: CVE in CISA KEV, oder mit EPSS ab diesem Wert, oder
+# die euch konkret betreffen. Alle übrigen CVE bekommen keinen CVSS-Score.
+NVD_MIN_EPSS = 0.1
 
 # ---------------------------------------------------------------------------
 # Anwendungsliste – "Betrifft uns"-Abgleich
