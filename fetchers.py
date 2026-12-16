@@ -60,7 +60,7 @@ def fetch_rss(source):
             "cve": None, "cvss": None, "epss": None,
             "in_kev": 0, "kev_date_added": None,
             "affects_us": 0, "app_matches": None,
-            "priority": None, "reasons": None,
+            "priority": None, "reasons": None, "must_see": 0,
         }
         db.upsert_item(item)
         count += 1
@@ -118,14 +118,14 @@ def fetch_kev(source):
             "guid": "kev:" + r["cve"],
             "title": title[:1000],
             "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-            "summary": (f"{r['vulnerabilityName'] or ''} ({r['vendor_project'] or ''}) "
+            "summary": (f"{r['vuln_name'] or ''} ({r['vendor_project'] or ''}) "
                         f"– in CISA KEV aufgenommen am {r['date_added']}.")[:4000],
             "published": r["date_added"],
             "fetched": _now(),
             "cve": r["cve"], "cvss": None, "epss": None,
             "in_kev": 1, "kev_date_added": r["date_added"],
             "affects_us": 0, "app_matches": None,
-            "priority": None, "reasons": None,
+            "priority": None, "reasons": None, "must_see": 0,
         }
         db.upsert_item(item)
         recent += 1
@@ -136,7 +136,9 @@ def fetch_epss(source):
     resp = requests.get(source["url"], headers=UA, timeout=120)
     resp.raise_for_status()
     with gzip.open(io.BytesIO(resp.content), "rt", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
+        # Kommentar-/Metadatenzeilen (beginnen mit "#") überspringen.
+        lines = (line for line in f if not line.lstrip().startswith("#"))
+        reader = csv.DictReader(lines)
         rows = []
         for row in reader:
             cve = (row.get("cve") or "").strip().upper()

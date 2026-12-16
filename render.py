@@ -54,6 +54,7 @@ def _build_groups(items):
                 "epss": None,
                 "in_kev": False,
                 "affects_us": False,
+                "must_see": False,
                 "reasons": [],
                 "items": [],
             },
@@ -76,6 +77,8 @@ def _build_groups(items):
             g["in_kev"] = True
         if it.get("affects_us"):
             g["affects_us"] = True
+        if it.get("must_see"):
+            g["must_see"] = True
 
         date = it.get("published") or it.get("fetched") or ""
         if date > g["date"]:
@@ -116,6 +119,8 @@ def _source_name(item):
     global _source_names
     if _source_names is None:
         _source_names = {s["key"]: s["name"] for s in config.SOURCES}
+        # Auch historische (inzwischen inaktive) Quellen namentlich anzeigen.
+        _source_names.update(db.get_all_source_names())
     return _source_names.get(item.get("source_key"), item.get("source_key") or "?")
 
 
@@ -247,6 +252,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   .badge.reason { background: #eef2f6; color: #344054; border: 1px solid #d0d5dd; }
   .badge.kev { background: #d97706; }
   .badge.affects { background: #b42318; }
+  .badge.mustsee { background: #7c3aed; }
   .sources { margin-top: 8px; border-top: 1px solid #eef0f2; padding-top: 8px; }
   .src { font-size: 12px; margin-bottom: 6px; }
   .src .sname { color: #667085; }
@@ -305,6 +311,7 @@ function fmtTime(iso){
 function dateOnly(iso){ return (iso||"").slice(0,10); }
 
 function inRange(g){
+  if(g.must_see) return true;  // "Immer sichtbar" ignoriert den Datumsfilter
   if(range === "all") return true;
   const d = dateOnly(g.date);
   if(!d) return false;
@@ -424,6 +431,11 @@ function card(g){
   if(g.affects_us){
     const b = document.createElement("span");
     b.className = "badge affects"; b.textContent = "Betrifft uns";
+    badges.appendChild(b);
+  }
+  if(g.must_see){
+    const b = document.createElement("span");
+    b.className = "badge mustsee"; b.textContent = "★ Immer sichtbar";
     badges.appendChild(b);
   }
   for(const r of g.reasons){

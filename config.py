@@ -77,10 +77,20 @@ APPLICATIONS = [
 #       "kev"  -> CISA Known Exploited Vulnerabilities (JSON)
 #       "epss" -> EPSS-Scoreliste (CSV, gzip)
 #
+# Optional "produkt": der Hersteller, zu dem ein Hersteller-Feed gehört.
+# Meldungen aus einem solchen Feed werden automatisch als "Betrifft uns"
+# markiert (z. B. Microsoft MSRC -> "Betrifft uns: Microsoft").
+#
 # Hinweis: Feed-URLs ändern sich gelegentlich. Stimmt eine URL nicht mehr,
 # markiert das Programm die Quelle als fehlerhaft (siehe Statusleiste oben
 # auf der Seite) – es bricht aber nicht ab und behält alte Daten.
 SOURCES = [
+    {
+        "key": "certbund",
+        "name": "CERT-Bund",
+        "kind": "rss",
+        "url": "https://wid.cert-bund.de/content/public/securityAdvisory/rss",
+    },
     {
         "key": "cisa_kev",
         "name": "CISA KEV",
@@ -88,10 +98,24 @@ SOURCES = [
         "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
     },
     {
-        "key": "epss",
-        "name": "EPSS (FIRST)",
-        "kind": "epss",
-        "url": "https://epss.cyentia.com/epss_scores-current.csv.gz",
+        "key": "microsoft_msrc",
+        "name": "Microsoft MSRC",
+        "kind": "rss",
+        "url": "https://api.msrc.microsoft.com/update-guide/rss",
+        "produkt": "Microsoft",
+    },
+    {
+        "key": "aws_bulletins",
+        "name": "AWS Bulletins",
+        "kind": "rss",
+        "url": "https://aws.amazon.com/security/security-bulletins/rss/feed/",
+        "produkt": "AWS",
+    },
+    {
+        "key": "heise_alerts",
+        "name": "heise Security Alerts",
+        "kind": "rss",
+        "url": "https://www.heise.de/security/rss/alert-news-atom.xml",
     },
     {
         "key": "bleepingcomputer",
@@ -100,24 +124,11 @@ SOURCES = [
         "url": "https://www.bleepingcomputer.com/feed/",
     },
     {
-        "key": "heise_security",
-        "name": "heise Security",
-        "kind": "rss",
-        "url": "https://www.heise.de/security/rss/news-atom.xml",
+        "key": "epss",
+        "name": "EPSS (FIRST)",
+        "kind": "epss",
+        "url": "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz",
     },
-    {
-        "key": "bsi_certbund",
-        "name": "BSI / CERT-Bund",
-        "kind": "rss",
-        "url": "https://www.cert-bund.de/rss-feed/rss-feed.xml",
-    },
-    # Hersteller-Advisories hier ergänzen, z. B.:
-    # {"key": "microsoft_msrc", "name": "Microsoft MSRC", "kind": "rss",
-    #  "url": "https://msrc.microsoft.com/blog/rss/"},
-    # {"key": "cisco", "name": "Cisco Security Advisories", "kind": "rss",
-    #  "url": "https://tools.cisco.com/security/center/rss.x?i=44"},
-    # {"key": "apache", "name": "Apache Security", "kind": "rss",
-    #  "url": "https://blogs.apache.org/security/feed/entries/atom"},
 ]
 
 # Stichworte, die auf ein Update/einen Patch hindeuten (für die Kategorie
@@ -125,4 +136,10 @@ SOURCES = [
 PATCH_KEYWORDS = [
     "patch", "patched", "update", "upgrade", "fix", "fixed", "hotfix",
     "sicherheitsupdate", "aktualisierung", "behoben", "gepatcht", "workaround",
+]
+
+# Stichworte für Zero-Day-Meldungen. Treffer => "immer sichtbar" und mindestens
+# Kategorie "Wichtig". Groß-/Kleinschreibung egal.
+ZERO_DAY_KEYWORDS = [
+    "zero-day", "zero day", "0-day", "0day", "zeroday",
 ]

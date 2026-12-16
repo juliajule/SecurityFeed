@@ -66,9 +66,12 @@ Alles Persönliche steht in `config.py`:
 - **`APPLICATIONS`** – eure eigene Anwendungsliste mit Schlagworten. Ein
   Treffer in Titel/Zusammenfassung einer Meldung ergibt „Betrifft uns“.
   Die Beispielwerte ersetzen.
-- **`SOURCES`** – die Quellen. Feed-URLs ändern sich gelegentlich; bitte vor
-  allem die **BSI-/CERT-Bund-URL** prüfen und ggf. durch den aktuellen Feed
-  ersetzen. Hersteller-Advisories ergänzt ihr hier als weitere `rss`-Einträge.
+- **`SOURCES`** – die Quellen (CERT-Bund/WID, CISA KEV, Microsoft MSRC,
+  AWS Bulletins, heise Security Alerts, BleepingComputer, EPSS). Über das
+  optionale Feld `produkt` werden Hersteller-Feeds automatisch als
+  „Betrifft uns“ markiert (z. B. Microsoft MSRC → „Betrifft uns: Microsoft“).
+  Feed-URLs ändern sich gelegentlich – bei Ausfall erscheint die Quelle oben
+  rot, es geht aber nichts verloren.
 - **`NVD_API_KEY`** – optional. Ohne Key ist der CVSS-Abruf gedrosselt (es
   werden trotzdem nur noch nicht bekannte Scores geladen und gecacht).
 

@@ -78,6 +78,13 @@ def _has_patch_keyword(text):
     return any(kw.lower() in lower for kw in config.PATCH_KEYWORDS)
 
 
+def _has_zero_day_keyword(text):
+    if not text:
+        return False
+    lower = text.lower()
+    return any(kw.lower() in lower for kw in config.ZERO_DAY_KEYWORDS)
+
+
 def _is_recent_kev(kev_date_added):
     if not kev_date_added:
         return False
@@ -138,6 +145,7 @@ def classify():
     kev_map = db.get_kev_map()
     epss_map = db.get_epss_map()
     cvss_cache = db.get_cvss_cache()
+    source_product = {s["key"]: s.get("produkt") for s in config.SOURCES}
 
     items = db.get_items_without_enrichment()
 
@@ -149,7 +157,9 @@ def classify():
         if not cves and it.get("cve"):
             cves = [it["cve"]]
         for c in cves:
-            if c not in cvss_cache and c not in epss_map and c not in kev_map:
+            # Nur der cvss_cache liefert den CVSS-Score; KEV/EPSS enthalten
+            # keinen CVSS und dürfen die NVD-Anreicherung nicht verhindern.
+            if c not in cvss_cache:
                 cves_missing.add(c)
     if cves_missing:
         fetch_cvss_from_nvd(sorted(cves_missing))
@@ -179,6 +189,10 @@ def classify():
         severity = severity_from_cvss(cvss)
 
         app_matches = match_applications(text)
+        # Hersteller-Feed (z. B. Microsoft MSRC, AWS Bulletins) => "Betrifft uns".
+        produkt = source_product.get(it.get("source_key"))
+        if produkt and produkt not in app_matches:
+            app_matches.append(produkt)
         affects_us = 1 if app_matches else 0
 
         # Gründe sammeln.
@@ -195,14 +209,20 @@ def classify():
             reasons.append("Neu in CISA KEV")
         if _has_patch_keyword(text):
             reasons.append("Patch/Update erwähnt")
+        zero_day = _has_zero_day_keyword(text)
+        if zero_day:
+            reasons.append("Zero-Day erwähnt")
 
         # Priorität bestimmen.
         critical = severity == "critical"
         is_update = _is_recent_kev(kev_date_added) or _has_patch_keyword(text)
 
-        if affects_us and (in_kev or critical):
+        # "Immer sichtbar": Zero-Day, kürzlich in KEV oder kritisch (CVSS >= 9).
+        must_see = 1 if (zero_day or _is_recent_kev(kev_date_added) or critical) else 0
+
+        if affects_us and (in_kev or critical or zero_day):
             priority = "immediate"
-        elif in_kev or critical:
+        elif in_kev or critical or zero_day:
             priority = "important"
         elif is_update:
             priority = "update"
@@ -211,6 +231,6 @@ def classify():
 
         db.set_enrichment(
             it["id"], cve, cvss, epss, in_kev, kev_date_added,
-            affects_us, app_matches, priority, reasons,
+            affects_us, app_matches, priority, reasons, must_see,
         )
     return len(items)

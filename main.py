@@ -47,7 +47,7 @@ def seed_demo():
             "published": now.isoformat(),
         },
         {
-            "source_key": "heise_security", "guid": "demo-2",
+            "source_key": "heise_alerts", "guid": "demo-2",
             "title": "Microsoft Exchange: Angreifer nutzen Lücke CVE-2024-12345 aus",
             "url": "https://example.com/2",
             "summary": "Für die Exchange-Lücke CVE-2024-12345 ist nun ein Patch verfügbar.",
@@ -69,7 +69,7 @@ def seed_demo():
             "published": (now - timedelta(days=2)).isoformat(),
         },
         {
-            "source_key": "heise_security", "guid": "demo-4",
+            "source_key": "heise_alerts", "guid": "demo-4",
             "title": "Google Chrome: Sicherheitsupdate schließt mehrere Lücken",
             "url": "https://example.com/4",
             "summary": "Chrome 120 behebt mehrere Schwachstellen, darunter CVE-2024-55555.",
@@ -92,7 +92,7 @@ def seed_demo():
             "in_kev": it.get("in_kev", 0),
             "kev_date_added": it.get("kev_date_added"),
             "affects_us": 0, "app_matches": None,
-            "priority": None, "reasons": None,
+            "priority": None, "reasons": None, "must_see": 0,
         }
         db.upsert_item(item)
 

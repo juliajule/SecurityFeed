@@ -55,6 +55,7 @@ def init_db():
             app_matches TEXT,
             priority TEXT,
             reasons TEXT,
+            must_see INTEGER NOT NULL DEFAULT 0,
             UNIQUE(source_key, guid)
         );
         CREATE INDEX IF NOT EXISTS idx_items_published ON items(published);
@@ -85,8 +86,36 @@ def init_db():
             severity TEXT,
             attempted_at TEXT
         );
+
+        -- Metadaten (z. B. Schema-Version).
+        CREATE TABLE IF NOT EXISTS meta (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        );
         """
     )
+
+    # Versionierte Migration.
+    SCHEMA_VERSION = 2
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(items)")}
+    if "must_see" not in cols:
+        conn.execute(
+            "ALTER TABLE items ADD COLUMN must_see INTEGER NOT NULL DEFAULT 0"
+        )
+
+    row = conn.execute(
+        "SELECT value FROM meta WHERE key = 'schema_version'"
+    ).fetchone()
+    version = int(row[0]) if row else 0
+    if version < SCHEMA_VERSION:
+        # Bestehende Meldungen einmalig neu einordnen (z. B. für must_see).
+        conn.execute("UPDATE items SET priority = NULL, reasons = NULL")
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES ('schema_version', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(SCHEMA_VERSION),),
+        )
+
     conn.commit()
     conn.close()
 
@@ -97,6 +126,7 @@ def init_db():
 
 def ensure_sources():
     conn = _connect()
+    keys = [s["key"] for s in config.SOURCES]
     for s in config.SOURCES:
         conn.execute(
             """
@@ -105,9 +135,18 @@ def ensure_sources():
             ON CONFLICT(key) DO UPDATE SET
                 name = excluded.name,
                 kind = excluded.kind,
-                url = excluded.url
+                url = excluded.url,
+                enabled = 1
             """,
             (s["key"], s["name"], s["kind"], s.get("url")),
+        )
+    # Quellen deaktivieren, die nicht mehr in der Konfiguration stehen.
+    if keys:
+        conn.execute(
+            "UPDATE sources SET enabled = 0 WHERE key NOT IN ({})".format(
+                ",".join("?" * len(keys))
+            ),
+            keys,
         )
     conn.commit()
     conn.close()
@@ -143,6 +182,14 @@ def get_sources_status():
     return [dict(r) for r in rows]
 
 
+def get_all_source_names():
+    """Alle jemals bekannten Quellnamen (auch inaktive), für die Anzeige."""
+    conn = _connect()
+    rows = conn.execute("SELECT key, name FROM sources").fetchall()
+    conn.close()
+    return {r["key"]: r["name"] for r in rows}
+
+
 # ---------------------------------------------------------------------------
 # Meldungen
 # ---------------------------------------------------------------------------
@@ -162,11 +209,11 @@ def upsert_item(item):
         INSERT INTO items (
             source_key, guid, title, url, summary, published, fetched, cve,
             cvss, epss, in_kev, kev_date_added, affects_us, app_matches,
-            priority, reasons
+            priority, reasons, must_see
         ) VALUES (
             :source_key, :guid, :title, :url, :summary, :published, :fetched,
             :cve, :cvss, :epss, :in_kev, :kev_date_added, :affects_us,
-            :app_matches, :priority, :reasons
+            :app_matches, :priority, :reasons, :must_see
         )
         ON CONFLICT(source_key, guid) DO UPDATE SET
             title = excluded.title,
@@ -199,19 +246,21 @@ def get_all_items():
 
 
 def set_enrichment(item_id, cve, cvss, epss, in_kev, kev_date_added,
-                   affects_us, app_matches, priority, reasons):
+                   affects_us, app_matches, priority, reasons, must_see):
     conn = _connect()
     conn.execute(
         """
         UPDATE items SET
             cve = ?, cvss = ?, epss = ?, in_kev = ?, kev_date_added = ?,
-            affects_us = ?, app_matches = ?, priority = ?, reasons = ?
+            affects_us = ?, app_matches = ?, priority = ?, reasons = ?,
+            must_see = ?
         WHERE id = ?
         """,
         (
             cve, cvss, epss, in_kev, kev_date_added,
             affects_us, json.dumps(app_matches, ensure_ascii=False),
             priority, json.dumps(reasons, ensure_ascii=False),
+            must_see,
             item_id,
         ),
     )
