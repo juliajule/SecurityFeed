@@ -1,2 +1,111 @@
 # SecurityFeed
-A Security Feed with News and Updates
+
+Eine kleine, selbst gehostete Tagesübersicht für IT-Sicherheitsmeldungen.
+Kein Server, keine Datenbank-Engine: ein Python-Skript, eine SQLite-Datei und
+eine erzeugte HTML-Seite.
+
+Die Seite zeigt morgens das Wichtigste, vorgefiltert nach festen Regeln, mit
+Suchfeld und Datumsauswahl (heute / gestern / 7 Tage / alles).
+
+## Einrichtung
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+## Verwendung
+
+```bash
+# alles: Quellen abrufen, einordnen, Seite bauen
+.venv/bin/python main.py
+
+# nur die Seite aus der vorhandenen Datenbank neu bauen
+.venv/bin/python main.py --render
+
+# Beispieldaten anlegen (ohne Netzwerk), um die Seite sofort zu sehen
+.venv/bin/python main.py --demo
+```
+
+Danach einfach `index.html` im Browser öffnen (Doppelklick genügt – es läuft
+kein Server).
+
+Für den täglichen Lauf reicht ein Cron-/Launchd-Eintrag, z. B.:
+
+```cron
+30 6 * * *  cd /pfad/zu/SecurityFeed && .venv/bin/python main.py
+```
+
+## Als Docker-Dienst (optional)
+
+Statt lokal mit venv läuft SecurityFeed auch als kleiner Container-Dienst:
+Er führt den Abruf beim Start und danach täglich um 06:30 aus und stellt die
+Seite unter `http://localhost:8000` bereit. Daten (SQLite + Seite) liegen im
+Verzeichnis `data/` und bleiben beim Neustart erhalten.
+
+```bash
+docker compose up -d --build
+```
+
+Uhrzeit und Port lassen sich über Umgebungsvariablen ändern (siehe
+`docker-compose.yml`). Es wird nur die Seite ausgeliefert, nie die SQLite-Datei.
+
+Alternativ ohne Server: der Container kann auch einmalig laufen und nur die
+Seite in ein gemountetes Verzeichnis schreiben:
+
+```bash
+docker run --rm -v "$PWD/data:/app/data" securityfeed python main.py
+```
+
+Dann `data/index.html` wie gewohnt im Browser öffnen.
+
+## Wichtig: anpassen
+
+Alles Persönliche steht in `config.py`:
+
+- **`APPLICATIONS`** – eure eigene Anwendungsliste mit Schlagworten. Ein
+  Treffer in Titel/Zusammenfassung einer Meldung ergibt „Betrifft uns“.
+  Die Beispielwerte ersetzen.
+- **`SOURCES`** – die Quellen. Feed-URLs ändern sich gelegentlich; bitte vor
+  allem die **BSI-/CERT-Bund-URL** prüfen und ggf. durch den aktuellen Feed
+  ersetzen. Hersteller-Advisories ergänzt ihr hier als weitere `rss`-Einträge.
+- **`NVD_API_KEY`** – optional. Ohne Key ist der CVSS-Abruf gedrosselt (es
+  werden trotzdem nur noch nicht bekannte Scores geladen und gecacht).
+
+## So funktioniert die Einordnung
+
+| Kategorie | Regel |
+|-----------|-------|
+| Sofort ansehen | betrifft uns **und** (kritisch **oder** aktiv ausgenutzt) |
+| Wichtig | aktiv ausgenutzt **oder** sehr kritisch, auch ohne Treffer bei uns |
+| Updates | neu in CISA KEV, Patch/Update erwähnt |
+| Rest | alles Weitere (eingeklappt) |
+
+Signale:
+
+- **Aktiv ausgenutzt** → CISA KEV
+- **Ausnutzung wahrscheinlich** → EPSS-Score (Schwellwert in `config.py`)
+- **Schweregrad** → CVSS (aus Advisory, KEV-Zuordnung oder NVD-Cache)
+- **Betrifft uns** → eure Anwendungsliste
+
+Bei jeder Meldung steht der Grund als Badge dabei. Meldungen zur selben CVE
+werden zu einer Karte zusammengefasst. Es wird nichts gelöscht oder ausgeblendet –
+nur nach unten sortiert; ältere Meldungen erreicht ihr über „Alles“ und die Suche.
+
+Oben auf der Seite steht für jede Quelle, wann sie zuletzt **erfolgreich**
+abgerufen wurde. Schlägt eine Quelle fehl, erscheint sie rot – so sieht ein
+ausgefallener Feed nicht wie ein ruhiger Tag aus.
+
+## Struktur
+
+- `config.py` – Anwendungen, Quellen, Schwellenwerte
+- `db.py` – SQLite-Schema und Zugriff
+- `fetchers.py` – Abruf der Quellen (RSS/Atom, KEV-JSON, EPSS-CSV)
+- `enrich.py` – Anreicherung und Einordnung (CVE/KEV/EPSS/CVSS/Anwendungen)
+- `render.py` – erzeugt `index.html`
+- `main.py` – Einstiegspunkt
+
+## Spätere Idee (noch nicht umgesetzt)
+
+Eine KI-Bewertung als zusätzliche Signalquelle, wenn die festen Regeln nicht
+reichen. Dafür ist die Struktur vorbereitet (Gründe sind als Liste gespeichert).

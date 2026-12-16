@@ -1,0 +1,13 @@
+services:
+  securityfeed:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - SECURITYFEED_DATA_DIR=/app/data
+      - SECURITYFEED_PORT=8000
+      # - SECURITYFEED_SCHEDULE_HOUR=6
+      # - SECURITYFEED_SCHEDULE_MINUTE=30
+    restart: unless-stopped
