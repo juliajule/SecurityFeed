@@ -7,7 +7,7 @@ Enrichment-Snapshots (EPSS, KEV) dürfen ersetzt werden, sie sind keine Meldunge
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import config
 
@@ -243,6 +243,29 @@ def get_all_items():
     rows = conn.execute("SELECT * FROM items").fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def prune_old_items(days):
+    """Entfernt Meldungen, deren Datum älter als `days` Tage ist.
+
+    Maßgeblich ist das Veröffentlichungsdatum (Fallback: Abrufdatum).
+    Gibt die Anzahl gelöschter Meldungen zurück. days <= 0 => nichts tun.
+    """
+    if not days or days <= 0:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(
+        timespec="seconds"
+    )
+    conn = _connect()
+    cur = conn.execute(
+        "DELETE FROM items "
+        "WHERE datetime(COALESCE(published, fetched)) < datetime(?)",
+        (cutoff,),
+    )
+    deleted = cur.rowcount
+    conn.commit()
+    conn.close()
+    return deleted
 
 
 def set_enrichment(item_id, cve, cvss, epss, in_kev, kev_date_added,

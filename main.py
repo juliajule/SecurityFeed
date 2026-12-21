@@ -22,6 +22,11 @@ def run():
     import fetchers
     fetchers.fetch_all()
 
+    if config.RETENTION_DAYS:
+        print("== Alte Meldungen entfernen ==")
+        removed = db.prune_old_items(config.RETENTION_DAYS)
+        print(f"{removed} Meldung(en) älter als {config.RETENTION_DAYS} Tage entfernt")
+
     print("== Einordnen ==")
     n = enrich.classify()
     print(f"{n} Meldungen eingeordnet")

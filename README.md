@@ -77,6 +77,10 @@ Alles Persönliche steht in `config.py`:
   CVSS-Abruf stark gedrosselt (~6 s pro CVE), mit Key ~10× schneller. Es
   werden nur noch unbekannte Scores geladen, und zwar nur für „akute“ CVE
   (in KEV, hoher EPSS oder betrifft uns).
+- **`RETENTION_DAYS`** – Meldungen älter als N Tage werden beim Lauf entfernt
+  (Standard 14, `0` = nie aufräumen).
+- **`NEW_WINDOW_HOURS`** – als „neu“ gilt, was in den letzten N Stunden
+  erstmals abgerufen wurde (Standard 24).
 
 ## So funktioniert die Einordnung
 
@@ -95,8 +99,11 @@ Signale:
 - **Betrifft uns** → eure Anwendungsliste
 
 Bei jeder Meldung steht der Grund als Badge dabei. Meldungen zur selben CVE
-werden zu einer Karte zusammengefasst. Es wird nichts gelöscht oder ausgeblendet –
-nur nach unten sortiert; ältere Meldungen erreicht ihr über „Alles“ und die Suche.
+werden zu einer Karte zusammengefasst. Innerhalb eines Abschnitts stehen
+**neue** Meldungen oben und tragen ein „neu“-Badge. Der Datumsfilter
+(Heute/Gestern/7 Tage/Alles) wirkt strikt – „Heute“ zeigt nur, was heute
+datiert ist. Meldungen älter als `RETENTION_DAYS` (Standard 14 Tage) werden
+beim Lauf entfernt.
 
 Oben auf der Seite steht für jede Quelle, wann sie zuletzt **erfolgreich**
 abgerufen wurde. Schlägt eine Quelle fehl, erscheint sie rot – so sieht ein

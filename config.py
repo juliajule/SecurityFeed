@@ -37,6 +37,14 @@ CVSS_HIGH = 7.0
 # KEV-Einträge der letzten N Tage gelten als "Neu in CISA KEV".
 KEV_RECENT_DAYS = 14
 
+# Meldungen, deren Datum älter als N Tage ist, werden beim Lauf entfernt
+# (0 = nie aufräumen).
+RETENTION_DAYS = 14
+
+# Als "neu" gilt eine Meldung, wenn sie in den letzten N Stunden erstmals
+# abgerufen wurde.
+NEW_WINDOW_HOURS = 24
+
 # ---------------------------------------------------------------------------
 # NVD-Anreicherung (CVSS-Score für CVE ohne bekannten Score)
 # ---------------------------------------------------------------------------

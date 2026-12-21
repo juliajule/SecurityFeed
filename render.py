@@ -6,11 +6,11 @@ Datei im Browser öffnen.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import config
 import db
-from enrich import PRIORITY_RANK, SEVERITY_LABEL, severity_from_cvss
+from enrich import PRIORITY_RANK, severity_from_cvss
 
 SECTION_ORDER = ["immediate", "important", "update", "rest"]
 
@@ -23,18 +23,27 @@ SECTION_TITLES = {
 
 SECTION_HINTS = {
     "immediate": "betrifft eure Anwendungen und ist kritisch oder wird aktiv ausgenutzt",
-    "important": "aktiv ausgenutzt oder sehr kritisch, auch ohne Treffer bei euch",
+    "important": "aktiv ausgenutzt oder sehr kritisch",
     "update": "Neues zu Bekanntem (z. B. neu in CISA KEV, Patch verfügbar)",
     "rest": "alles Weitere",
 }
 
-BADGE_COLORS = {
-    "critical": "#b91c1c",
-    "high": "#c2410c",
-    "medium": "#b45309",
-    "low": "#4d7c0f",
-    "none": "#6b7280",
-}
+SEV_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
+
+
+def _is_new(fetched_iso):
+    """Wurde die Meldung in den letzten NEW_WINDOW_HOURS erstmals abgerufen?"""
+    if not fetched_iso:
+        return False
+    try:
+        f = datetime.fromisoformat(fetched_iso)
+    except (TypeError, ValueError):
+        return False
+    if f.tzinfo is None:
+        f = f.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - f) <= timedelta(
+        hours=config.NEW_WINDOW_HOURS
+    )
 
 
 def _build_groups(items):
@@ -54,7 +63,7 @@ def _build_groups(items):
                 "epss": None,
                 "in_kev": False,
                 "affects_us": False,
-                "must_see": False,
+                "is_new": False,
                 "reasons": [],
                 "items": [],
             },
@@ -77,14 +86,14 @@ def _build_groups(items):
             g["in_kev"] = True
         if it.get("affects_us"):
             g["affects_us"] = True
-        if it.get("must_see"):
-            g["must_see"] = True
+        if _is_new(it.get("fetched")):
+            g["is_new"] = True
 
         date = it.get("published") or it.get("fetched") or ""
         if date > g["date"]:
             g["date"] = date
 
-        # Titel bevorzugt aus KEV- oder kritischen Meldungen.
+        # Titel bevorzugt aus der ersten Meldung.
         if not g["title"]:
             g["title"] = it.get("title") or (cve or "")
 
@@ -124,19 +133,21 @@ def _source_name(item):
     return _source_names.get(item.get("source_key"), item.get("source_key") or "?")
 
 
-def _sort_key(g):
-    # Nach Schweregrad (kritisch zuerst), dann Datum.
-    sev_order = {"critical": 0, "high": 1, "medium": 2, "low": 3, "none": 4}
-    return (sev_order.get(g["severity"], 4), g["date"])
-
-
 def _partition(groups):
     by_section = {s: [] for s in SECTION_ORDER}
     for g in groups:
         section = g["priority"] if g["priority"] in by_section else "rest"
         by_section[section].append(g)
     for s in SECTION_ORDER:
-        by_section[s].sort(key=_sort_key, reverse=True)
+        # Zuerst neueste zuerst ...
+        by_section[s].sort(key=lambda g: g.get("date") or "", reverse=True)
+        # ... dann stabil: neue zuerst, danach Schweregrad (kritisch zuerst).
+        by_section[s].sort(
+            key=lambda g: (
+                0 if g.get("is_new") else 1,
+                SEV_ORDER.get(g["severity"], 4),
+            )
+        )
     return by_section
 
 
@@ -178,109 +189,138 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SecurityFeed – Tagesübersicht</title>
+<title>SecurityFeed · Tagesübersicht</title>
 <style>
-  :root { color-scheme: light dark; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: #f5f6f8; color: #1a1d21; line-height: 1.45;
+  :root{
+    --bg:#fbf7f9;
+    --card:#ffffff;
+    --text:#463b42;
+    --muted:#a08f98;
+    --line:#f3e7ed;
+    --rose:#c86e8a;
+    --rose-bg:#fbe8ef;
+    --lav:#8f7bc0;
+    --lav-bg:#f1ecfa;
+    --sage:#6f9b7d;
+    --sage-bg:#e9f3ec;
+    --peach:#c07a55;
+    --peach-bg:#fbeee5;
+    --gold:#b08d3e;
+    --gold-bg:#f9f1dc;
+    --shadow:0 6px 22px rgba(170,140,155,.12);
   }
-  header {
-    background: #101828; color: #fff; padding: 18px 22px;
-    border-bottom: 3px solid #2563eb;
+  *{ box-sizing:border-box; }
+  body{
+    margin:0;
+    font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system,
+                 "Segoe UI", sans-serif;
+    background:var(--bg); color:var(--text); line-height:1.5;
+    -webkit-font-smoothing:antialiased;
   }
-  header h1 { margin: 0; font-size: 20px; }
-  header .generated { color: #a8b3c5; font-size: 12px; margin-top: 2px; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 16px; }
+  header{
+    background:linear-gradient(135deg,#fdf1f6 0%,#f4effb 100%);
+    padding:28px 22px 24px; border-bottom:1px solid var(--line);
+  }
+  header h1{ margin:0; font-size:23px; font-weight:800; letter-spacing:.3px; color:#5a4a53; }
+  header .tagline{ color:var(--rose); font-size:13px; margin-top:3px; font-weight:600; }
+  header .generated{ color:var(--muted); font-size:12px; margin-top:8px; }
+  .wrap{ max-width:980px; margin:0 auto; padding:22px 16px 48px; }
 
-  .status {
-    background: #fff; border: 1px solid #e3e6ea; border-radius: 8px;
-    padding: 12px 14px; margin-bottom: 16px;
+  .status{
+    background:var(--card); border:1px solid var(--line); border-radius:20px;
+    padding:16px 20px; margin-bottom:18px; box-shadow:var(--shadow);
   }
-  .status h2 { margin: 0 0 8px; font-size: 13px; color: #475467; }
-  .status ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .status li {
-    font-size: 12px; border-radius: 6px; padding: 4px 8px;
-    background: #eef2f6; color: #344054;
+  .status h2{
+    margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--muted);
   }
-  .status li.ok { background: #e7f6ec; color: #0c6a37; }
-  .status li.err { background: #fdecec; color: #b42318; }
-  .status li .time { opacity: .7; margin-left: 4px; }
+  .status ul{ list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px; }
+  .status li{ font-size:12px; border-radius:999px; padding:5px 13px; background:var(--lav-bg); color:var(--lav); font-weight:600; }
+  .status li.ok{ background:var(--sage-bg); color:var(--sage); }
+  .status li.err{ background:var(--rose-bg); color:var(--rose); }
+  .status li .time{ opacity:.75; margin-left:6px; font-weight:400; }
 
-  .toolbar {
-    display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px;
-    align-items: center;
+  .toolbar{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:22px; align-items:center; }
+  .toolbar input[type=search]{
+    flex:1 1 240px; padding:11px 18px; border:1px solid var(--line);
+    border-radius:999px; font-size:14px; background:var(--card); color:var(--text);
+    box-shadow:var(--shadow); outline:none;
   }
-  .toolbar input[type=search] {
-    flex: 1 1 240px; padding: 9px 12px; border: 1px solid #d0d5dd;
-    border-radius: 8px; font-size: 14px;
+  .toolbar input[type=search]:focus{ border-color:#ecc4d4; }
+  .toolbar .dates{ display:flex; gap:8px; flex-wrap:wrap; }
+  .toolbar button{
+    padding:9px 17px; border:1px solid var(--line); background:var(--card);
+    border-radius:999px; cursor:pointer; font-size:13px; color:var(--muted);
+    font-weight:600; transition:all .15s ease;
   }
-  .toolbar .dates { display: flex; gap: 6px; flex-wrap: wrap; }
-  .toolbar button {
-    padding: 8px 12px; border: 1px solid #d0d5dd; background: #fff;
-    border-radius: 8px; cursor: pointer; font-size: 13px;
+  .toolbar button:hover{ border-color:#ecc4d4; color:var(--rose); }
+  .toolbar button.active{
+    background:linear-gradient(135deg,#e79bb4,#c98bbf); color:#fff;
+    border-color:transparent; box-shadow:0 4px 14px rgba(200,110,138,.28);
   }
-  .toolbar button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
 
-  section { margin-bottom: 18px; }
-  section > .head {
-    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
-    cursor: pointer; padding: 6px 2px;
+  section{ margin-bottom:24px; }
+  section > .head{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; cursor:pointer; padding:8px 4px; }
+  section h2{ margin:0; font-size:16px; font-weight:700; color:#5a4a53; display:flex; align-items:center; gap:9px; }
+  section h2::before{
+    content:""; width:9px; height:9px; border-radius:50%; background:var(--rose);
+    display:inline-block; flex:0 0 auto;
   }
-  section h2 { margin: 0; font-size: 17px; }
-  section .hint { color: #667085; font-size: 12px; }
-  section .count { margin-left: auto; font-size: 12px; color: #667085; white-space: nowrap; }
-  section .toggle { font-size: 13px; color: #2563eb; }
-  section.collapsed .items { display: none; }
+  section[data-key=important] h2::before{ background:var(--peach); }
+  section[data-key=update] h2::before{ background:var(--lav); }
+  section[data-key=rest] h2::before{ background:var(--muted); }
+  section .hint{ color:var(--muted); font-size:12px; }
+  section .count{
+    margin-left:auto; font-size:12px; color:var(--lav); background:var(--lav-bg);
+    padding:2px 11px; border-radius:999px; white-space:nowrap; font-weight:600;
+  }
+  section .toggle{ font-size:12px; color:var(--rose); font-weight:600; }
+  section.collapsed .items{ display:none; }
 
-  .card {
-    background: #fff; border: 1px solid #e3e6ea; border-radius: 8px;
-    padding: 12px 14px; margin-bottom: 10px;
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:18px;
+    padding:16px 18px; margin-bottom:12px; box-shadow:var(--shadow);
+    transition:transform .12s ease, box-shadow .12s ease;
   }
-  .card.affects { border-left: 4px solid #b42318; }
-  .card.kev { border-left: 4px solid #d97706; }
-  .card .top { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
-  .card .title { font-weight: 600; font-size: 15px; }
-  .card a.title { color: inherit; text-decoration: none; }
-  .card a.title:hover { text-decoration: underline; }
-  .card .cve { font-family: ui-monospace, monospace; font-size: 12px; color: #2563eb; font-weight: 600; }
-  .card .date { color: #667085; font-size: 12px; }
-  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
-  .badge { font-size: 11px; border-radius: 999px; padding: 2px 9px; color: #fff; }
-  .badge.sev { font-weight: 700; }
-  .badge.reason { background: #eef2f6; color: #344054; border: 1px solid #d0d5dd; }
-  .badge.kev { background: #d97706; }
-  .badge.affects { background: #b42318; }
-  .badge.mustsee { background: #7c3aed; }
-  .sources { margin-top: 8px; border-top: 1px solid #eef0f2; padding-top: 8px; }
-  .src { font-size: 12px; margin-bottom: 6px; }
-  .src .sname { color: #667085; }
-  .src a { color: #2563eb; text-decoration: none; }
-  .src a:hover { text-decoration: underline; }
-  .empty { color: #98a2b3; font-size: 13px; padding: 4px 2px; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #0f1115; color: #e5e7eb; }
-    .card, .status, .toolbar button, .toolbar input { background: #1a1d23; border-color: #2a2f37; color: #e5e7eb; }
-    .badge.reason { background: #242a33; color: #c7cdd6; border-color: #333a44; }
-    .card .date, .status h2, section .hint, .section .count { color: #9aa4b2; }
-    header { background: #0b0e13; }
-  }
+  .card:hover{ transform:translateY(-1px); box-shadow:0 10px 28px rgba(170,140,155,.16); }
+  .card.affects{ border-left:4px solid #e79bb4; }
+  .card.kev{ border-left:4px solid #d9a05a; }
+  .card.isnew{ background:linear-gradient(180deg,#fffafc 0%,#ffffff 55%); }
+  .card .top{ display:flex; align-items:flex-start; gap:10px; flex-wrap:wrap; }
+  .card .title{ font-weight:700; font-size:15px; color:#4a3d45; }
+  .card a.title{ color:inherit; text-decoration:none; }
+  .card a.title:hover{ color:var(--rose); }
+  .card .cve{ font-size:12px; color:var(--lav); font-weight:700; background:var(--lav-bg); padding:1px 9px; border-radius:999px; }
+  .card .date{ color:var(--muted); font-size:12px; margin-left:auto; }
+  .badges{ display:flex; flex-wrap:wrap; gap:6px; margin-top:11px; }
+  .badge{ font-size:11px; border-radius:999px; padding:3px 11px; font-weight:700; }
+  .badge.sev{ color:#fff; }
+  .badge.reason{ background:var(--sage-bg); color:var(--sage); }
+  .badge.kev{ background:var(--gold-bg); color:var(--gold); }
+  .badge.affects{ background:var(--rose-bg); color:var(--rose); }
+  .badge.new{ background:linear-gradient(135deg,#f2a2bd,#c9a3e8); color:#fff; box-shadow:0 3px 10px rgba(200,110,138,.28); }
+  .sources{ margin-top:13px; border-top:1px solid var(--line); padding-top:11px; }
+  .src{ font-size:12px; margin-bottom:6px; color:var(--muted); }
+  .src .sname{ color:var(--muted); font-weight:700; }
+  .src a{ color:var(--lav); text-decoration:none; }
+  .src a:hover{ text-decoration:underline; }
+  .empty{ color:var(--muted); font-size:13px; padding:6px 4px; font-style:italic; }
 </style>
 </head>
 <body>
 <header>
   <h1>SecurityFeed</h1>
-  <div class="generated">erzeugt am <span id="generated"></span></div>
+  <div class="tagline">Deine tägliche Sicherheits-Übersicht</div>
+  <div class="generated">Stand: <span id="generated"></span></div>
 </header>
 <div class="wrap">
   <div class="status">
-    <h2>Quellenstatus (letzter erfolgreicher Abruf)</h2>
+    <h2>Quellen · letzter erfolgreicher Abruf</h2>
     <ul id="sources"></ul>
   </div>
 
   <div class="toolbar">
-    <input type="search" id="search" placeholder="Suchen (CVE, Produkt, Text…)">
+    <input type="search" id="search" placeholder="Suchen (CVE, Produkt, Stichwort …)">
     <div class="dates" id="dates">
       <button data-range="today">Heute</button>
       <button data-range="yesterday">Gestern</button>
@@ -294,8 +334,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 
 <script>
 const DATA = __DATA__;
-const SECTION_LABELS = { immediate:"Sofort ansehen", important:"Wichtig", update:"Updates", rest:"Rest" };
 const SEV_LABEL = { critical:"Kritisch", high:"Hoch", medium:"Mittel", low:"Niedrig", none:"–" };
+const BADGE_COLOR = { critical:"#c05a72", high:"#c07a55", medium:"#b08d3e", low:"#6f9b7d", none:"#a08f98" };
 
 let range = "7d";
 let query = "";
@@ -305,30 +345,43 @@ function esc(s){ return (s==null?"":String(s)).replace(/[&<>"']/g,
 
 function fmtTime(iso){
   if(!iso) return "nie";
-  try { const d = new Date(iso); return d.toLocaleString("de-DE", {dateStyle:"short", timeStyle:"short"}); }
-  catch(e){ return iso; }
+  try { const d = new Date(iso);
+    if(isNaN(d)) return iso;
+    return d.toLocaleString("de-DE", {dateStyle:"short", timeStyle:"short"});
+  } catch(e){ return iso; }
 }
-function dateOnly(iso){ return (iso||"").slice(0,10); }
+
+// Lokales Kalenderdatum (YYYY-MM-DD). Reine Datumsstrings bleiben unverändert.
+function localDate(iso){
+  if(!iso) return "";
+  if(iso.length === 10) return iso;
+  const d = new Date(iso);
+  if(isNaN(d)) return iso.slice(0,10);
+  const y = d.getFullYear();
+  const m = String(d.getMonth()+1).padStart(2,"0");
+  const day = String(d.getDate()).padStart(2,"0");
+  return `${y}-${m}-${day}`;
+}
 
 function inRange(g){
-  if(g.must_see) return true;  // "Immer sichtbar" ignoriert den Datumsfilter
   if(range === "all") return true;
-  const d = dateOnly(g.date);
-  if(!d) return false;
-  const today = dateOnly(new Date().toISOString());
-  if(range === "today") return d === today;
+  if(!g.date) return false;
+  if(range === "today"){
+    return localDate(g.date) === localDate(new Date().toISOString());
+  }
   if(range === "yesterday"){
     const y = new Date(); y.setDate(y.getDate()-1);
-    return d === dateOnly(y.toISOString());
+    return localDate(g.date) === localDate(y.toISOString());
   }
   // 7 Tage
   const week = new Date(); week.setDate(week.getDate()-7);
-  return new Date(d) >= new Date(dateOnly(week.toISOString()));
+  const d = new Date(g.date);
+  return !isNaN(d) && d >= week;
 }
 
 function matches(g){
   if(!query) return true;
-  const hay = (g.cve + " " + g.title + " " +
+  const hay = ((g.cve||"") + " " + g.title + " " +
     g.items.map(i=>i.title+" "+i.summary).join(" ")).toLowerCase();
   return hay.includes(query.toLowerCase());
 }
@@ -340,8 +393,7 @@ function renderSources(){
     const li = document.createElement("li");
     const ok = !s.last_error;
     li.className = ok ? "ok" : "err";
-    const label = ok ? "ok" : "Fehler";
-    li.textContent = `${s.name}: ${label}`;
+    li.textContent = `${s.name}: ${ok ? "ok" : "Fehler"}`;
     if(s.last_success){
       const t = document.createElement("span"); t.className = "time";
       t.textContent = fmtTime(s.last_success);
@@ -369,7 +421,7 @@ function render(){
     head.innerHTML =
       `<h2>${esc(s.title)}</h2>` +
       `<span class="hint">${esc(s.hint)}</span>` +
-      `<span class="count">${visible.length} Meldung(en)</span>` +
+      `<span class="count">${visible.length}</span>` +
       `<span class="toggle">${s.key==="rest"?"einblenden":"ausblenden"}</span>`;
     head.addEventListener("click", () => {
       section.classList.toggle("collapsed");
@@ -393,7 +445,8 @@ function render(){
 
 function card(g){
   const el = document.createElement("div");
-  el.className = "card" + (g.affects_us ? " affects" : "") + (g.in_kev ? " kev" : "");
+  el.className = "card" + (g.affects_us ? " affects" : "") +
+                 (g.in_kev ? " kev" : "") + (g.is_new ? " isnew" : "");
 
   const top = document.createElement("div");
   top.className = "top";
@@ -409,17 +462,22 @@ function card(g){
 
   const badges = document.createElement("div");
   badges.className = "badges";
+  if(g.is_new){
+    const b = document.createElement("span");
+    b.className = "badge new"; b.textContent = "neu";
+    badges.appendChild(b);
+  }
   if(g.cvss != null){
     const b = document.createElement("span");
     b.className = "badge sev";
-    b.style.background = BADGE_COLOR[g.severity || "none"] || "#6b7280";
+    b.style.background = BADGE_COLOR[g.severity || "none"] || "#a08f98";
     b.textContent = `${SEV_LABEL[g.severity||"none"]} · CVSS ${g.cvss.toFixed(1)}`;
     badges.appendChild(b);
   }
   if(g.epss != null){
     const b = document.createElement("span");
     b.className = "badge sev";
-    b.style.background = g.epss >= 0.6 ? "#9333ea" : "#6b7280";
+    b.style.background = g.epss >= 0.6 ? "#9b7fc4" : "#c9bcc4";
     b.textContent = `EPSS ${(g.epss*100).toFixed(1)}%`;
     badges.appendChild(b);
   }
@@ -431,11 +489,6 @@ function card(g){
   if(g.affects_us){
     const b = document.createElement("span");
     b.className = "badge affects"; b.textContent = "Betrifft uns";
-    badges.appendChild(b);
-  }
-  if(g.must_see){
-    const b = document.createElement("span");
-    b.className = "badge mustsee"; b.textContent = "★ Immer sichtbar";
     badges.appendChild(b);
   }
   for(const r of g.reasons){
@@ -461,8 +514,6 @@ function card(g){
   }
   return el;
 }
-
-const BADGE_COLOR = { critical:"#b91c1c", high:"#c2410c", medium:"#b45309", low:"#4d7c0f", none:"#6b7280" };
 
 document.getElementById("search").addEventListener("input", e => { query = e.target.value; render(); });
 document.getElementById("dates").addEventListener("click", e => {

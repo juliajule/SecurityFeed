@@ -227,3 +227,4 @@ securityfeed.sqlite
 index.html
 .venv/
 data/
+SecurityFeed.command   # enthält den lokalen absoluten Pfad, nicht einchecken
