@@ -36,28 +36,55 @@ Für den täglichen Lauf reicht ein Cron-/Launchd-Eintrag, z. B.:
 30 6 * * *  cd /pfad/zu/SecurityFeed && .venv/bin/python main.py
 ```
 
-## Als Docker-Dienst (optional)
+## Als Dienst betreiben (Refresh-Knopf + Zugriff von anderen Geräten)
 
-Statt lokal mit venv läuft SecurityFeed auch als kleiner Container-Dienst:
-Er führt den Abruf beim Start und danach täglich um 06:30 aus und stellt die
-Seite unter `http://localhost:8000` bereit. Daten (SQLite + Seite) liegen im
-Verzeichnis `data/` und bleiben beim Neustart erhalten.
+Für den Zugriff von anderen Geräten und einen „Aktualisieren“-Knopf auf der
+Seite läuft SecurityFeed als kleiner Web-Dienst (`serve.py`):
+
+- liefert die Seite aus,
+- `GET /status` – letzter erfolgreicher Abruf, läuft gerade?, letzter Fehler,
+- `POST /refresh` – stößt einen Abruf im Hintergrund an,
+- führt zusätzlich täglich (Standard 06:30) automatisch einen Abruf aus.
+
+Direkt starten:
 
 ```bash
-docker compose up -d --build
+.venv/bin/python serve.py      # http://localhost:8000
 ```
 
-Uhrzeit und Port lassen sich über Umgebungsvariablen ändern (siehe
-`docker-compose.yml`). Es wird nur die Seite ausgeliefert, nie die SQLite-Datei.
+Oder per Docker:
 
-Alternativ ohne Server: der Container kann auch einmalig laufen und nur die
-Seite in ein gemountetes Verzeichnis schreiben:
+```bash
+ docker compose up -d --build
+```
+
+Danach erreichbar unter `http://localhost:8000` bzw. von anderen Geräten im
+Netz unter `http://<IP-des-Rechners>:8000`. Daten (SQLite + Seite) liegen im
+Verzeichnis `data/` und bleiben erhalten. Ausgeliefert wird nur die Seite,
+nie die SQLite-Datei.
+
+Einstellbar über Umgebungsvariablen (siehe `docker-compose.yml`):
+
+| Variable | Bedeutung |
+|----------|-----------|
+| `SECURITYFEED_PORT` | Port (Standard 8000) |
+| `SECURITYFEED_SCHEDULE_HOUR` / `_MINUTE` | täglicher Abruf (Standard 6:30) |
+| `SECURITYFEED_USER` / `SECURITYFEED_PASS` | optionaler Basic-Auth-Schutz |
+| `NVD_API_KEY` | optionaler NVD-Key |
+
+**Sicherheit beim Deployment:** Im eigenen (W)LAN ist der offene Betrieb meist
+okay. Sobald die Seite **aus dem Internet** erreichbar ist, unbedingt
+`SECURITYFEED_USER`/`SECURITYFEED_PASS` setzen und über **HTTPS** ausliefern
+(z. B. Reverse-Proxy wie Caddy/nginx oder ein Tunnel wie Tailscale/Cloudflare).
+Basic Auth über reines HTTP überträgt das Passwort unverschlüsselt.
+
+### Nur einmalig die Seite bauen (ohne Server)
 
 ```bash
 docker run --rm -v "$PWD/data:/app/data" securityfeed python main.py
 ```
 
-Dann `data/index.html` wie gewohnt im Browser öffnen.
+Dann `data/index.html` im Browser öffnen.
 
 ## Wichtig: anpassen
 

@@ -10,4 +10,9 @@ services:
       - SECURITYFEED_PORT=8000
       # - SECURITYFEED_SCHEDULE_HOUR=6
       # - SECURITYFEED_SCHEDULE_MINUTE=30
+      # Optionaler Passwortschutz (empfohlen, wenn aus dem Internet erreichbar):
+      # - SECURITYFEED_USER=ich
+      # - SECURITYFEED_PASS=geheim
+      # Optional: NVD-API-Key für schnelleren CVSS-Abruf:
+      # - NVD_API_KEY=dein-key
     restart: unless-stopped

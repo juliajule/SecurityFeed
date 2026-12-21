@@ -17,10 +17,15 @@ os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "securityfeed.sqlite")
 OUTPUT_HTML = os.path.join(DATA_DIR, "index.html")
 
-# Nur für den Docker-Betrieb (serve.py) relevant.
+# Nur für den Server-/Docker-Betrieb (serve.py) relevant.
 PORT = int(os.environ.get("SECURITYFEED_PORT", "8000"))
 SCHEDULE_HOUR = int(os.environ.get("SECURITYFEED_SCHEDULE_HOUR", "6"))
 SCHEDULE_MINUTE = int(os.environ.get("SECURITYFEED_SCHEDULE_MINUTE", "30"))
+
+# Optionaler HTTP-Basic-Auth-Schutz für den Web-Dienst (leer = kein Schutz).
+# Empfohlen, sobald die Seite aus dem Internet erreichbar ist.
+AUTH_USER = os.environ.get("SECURITYFEED_USER", "")
+AUTH_PASS = os.environ.get("SECURITYFEED_PASS", "")
 
 # ---------------------------------------------------------------------------
 # Schwellenwerte für die Einordnung

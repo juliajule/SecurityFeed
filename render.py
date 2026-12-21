@@ -6,6 +6,7 @@ Datei im Browser öffnen.
 """
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 import config
@@ -179,8 +180,12 @@ def render():
     }
 
     html = _HTML_TEMPLATE.replace("__DATA__", _json_embed(payload))
-    with open(config.OUTPUT_HTML, "w", encoding="utf-8") as f:
+    # Atomar schreiben, damit beim gleichzeitigen Ausliefern keine halbe Seite
+    # ausgeliefert wird.
+    tmp = config.OUTPUT_HTML + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         f.write(html)
+    os.replace(tmp, config.OUTPUT_HTML)
     return config.OUTPUT_HTML
 
 
@@ -219,11 +224,25 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
   header{
     background:linear-gradient(135deg,#fdf1f6 0%,#f4effb 100%);
-    padding:28px 22px 24px; border-bottom:1px solid var(--line);
+    padding:24px 22px; border-bottom:1px solid var(--line);
+  }
+  .headrow{
+    max-width:980px; margin:0 auto; display:flex; align-items:center;
+    justify-content:space-between; gap:16px; flex-wrap:wrap;
   }
   header h1{ margin:0; font-size:23px; font-weight:800; letter-spacing:.3px; color:#5a4a53; }
   header .tagline{ color:var(--rose); font-size:13px; margin-top:3px; font-weight:600; }
-  header .generated{ color:var(--muted); font-size:12px; margin-top:8px; }
+  .refreshbox{ display:flex; align-items:center; gap:12px; }
+  #refresh{
+    padding:10px 18px; border:none; border-radius:999px; cursor:pointer;
+    font-size:13px; font-weight:700; color:#fff; font-family:inherit;
+    background:linear-gradient(135deg,#e79bb4,#c98bbf);
+    box-shadow:0 4px 14px rgba(200,110,138,.30); transition:all .15s ease;
+  }
+  #refresh:hover{ transform:translateY(-1px); box-shadow:0 6px 18px rgba(200,110,138,.38); }
+  #refresh:disabled{ opacity:.65; cursor:default; transform:none; }
+  .refreshbox .last{ font-size:12px; color:var(--muted); text-align:right; line-height:1.35; }
+  .refreshbox .last span{ color:var(--text); font-weight:600; }
   .wrap{ max-width:980px; margin:0 auto; padding:22px 16px 48px; }
 
   .status{
@@ -309,9 +328,16 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <h1>SecurityFeed</h1>
-  <div class="tagline">Deine tägliche Sicherheits-Übersicht</div>
-  <div class="generated">Stand: <span id="generated"></span></div>
+  <div class="headrow">
+    <div class="brand">
+      <h1>SecurityFeed</h1>
+      <div class="tagline">Deine tägliche Sicherheits-Übersicht</div>
+    </div>
+    <div class="refreshbox">
+      <button id="refresh" title="Quellen jetzt neu abrufen">↻ Aktualisieren</button>
+      <div class="last">Zuletzt aktualisiert<br><span id="lastfetch">–</span></div>
+    </div>
+  </div>
 </header>
 <div class="wrap">
   <div class="status">
@@ -339,6 +365,7 @@ const BADGE_COLOR = { critical:"#c05a72", high:"#c07a55", medium:"#b08d3e", low:
 
 let range = "7d";
 let query = "";
+const SERVED = location.protocol === "http:" || location.protocol === "https:";
 
 function esc(s){ return (s==null?"":String(s)).replace(/[&<>"']/g,
   c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -405,7 +432,6 @@ function renderSources(){
 }
 
 function render(){
-  document.getElementById("generated").textContent = fmtTime(DATA.generated);
   renderSources();
 
   const sec = document.getElementById("sections");
@@ -521,6 +547,49 @@ document.getElementById("dates").addEventListener("click", e => {
   document.querySelectorAll("#dates button").forEach(x => x.classList.remove("active"));
   b.classList.add("active"); range = b.dataset.range; render();
 });
+
+// --- Aktualisieren (nur im Server-Betrieb sinnvoll) ---
+const btn = document.getElementById("refresh");
+const lastEl = document.getElementById("lastfetch");
+lastEl.textContent = fmtTime(DATA.generated);
+
+function setBusy(busy){
+  btn.disabled = busy;
+  btn.textContent = busy ? "läuft …" : "↻ Aktualisieren";
+}
+
+async function pollUntilDone(){
+  for(let i=0;i<900;i++){
+    await new Promise(r=>setTimeout(r,2000));
+    try{
+      const r = await fetch("/status", {cache:"no-store"});
+      const st = await r.json();
+      if(!st.running){ location.reload(); return; }
+    }catch(e){ /* weiter warten */ }
+  }
+  setBusy(false);
+}
+
+async function loadStatus(){
+  try{
+    const r = await fetch("/status", {cache:"no-store"});
+    if(!r.ok) return;
+    const st = await r.json();
+    if(st.last_fetch) lastEl.textContent = fmtTime(st.last_fetch);
+    if(st.running){ setBusy(true); pollUntilDone(); }
+  }catch(e){ /* kein Server */ }
+}
+
+if(SERVED){
+  btn.addEventListener("click", async () => {
+    setBusy(true);
+    try{ await fetch("/refresh", {method:"POST"}); }catch(e){}
+    pollUntilDone();
+  });
+  loadStatus();
+} else {
+  btn.style.display = "none";  // Aktualisieren nur im Server-Betrieb
+}
 
 render();
 </script>
