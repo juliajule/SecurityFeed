@@ -476,9 +476,11 @@ function card(g){
 
   const top = document.createElement("div");
   top.className = "top";
-  const link = (g.items[0] && g.items[0].url) || "";
+  const rawLink = (g.items[0] && g.items[0].url) || "";
+  // Nur http(s)-Links als <a> rendern (kein javascript:/data: aus Feeds).
+  const link = /^https?:\/\//i.test(rawLink) ? rawLink : "";
   const title = link
-    ? `<a class="title" href="${esc(link)}" target="_blank" rel="noopener">${esc(g.title)}</a>`
+    ? `<a class="title" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(g.title)}</a>`
     : `<span class="title">${esc(g.title)}</span>`;
   top.innerHTML =
     title +
@@ -530,8 +532,9 @@ function card(g){
     for(const it of g.items){
       const row = document.createElement("div");
       row.className = "src";
-      const t = it.url
-        ? `<a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title)}</a>`
+      const srcUrl = /^https?:\/\//i.test(it.url || "") ? it.url : "";
+      const t = srcUrl
+        ? `<a href="${esc(srcUrl)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>`
         : esc(it.title);
       row.innerHTML = `<span class="sname">${esc(it.source)} · ${fmtTime(it.date)}</span> — ${t}`;
       sources.appendChild(row);
@@ -583,7 +586,7 @@ async function loadStatus(){
 if(SERVED){
   btn.addEventListener("click", async () => {
     setBusy(true);
-    try{ await fetch("/refresh", {method:"POST"}); }catch(e){}
+    try{ await fetch("/refresh", {method:"POST", headers:{"X-Requested-With":"SecurityFeed"}}); }catch(e){}
     pollUntilDone();
   });
   loadStatus();

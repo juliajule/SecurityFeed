@@ -1,0 +1,10 @@
+.venv/
+data/
+*.sqlite
+index.html
+index.html.tmp
+__pycache__/
+*.pyc
+.git/
+deploy/
+.DS_Store

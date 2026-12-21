@@ -1,0 +1,33 @@
+# Produktions-Setup für Betrieb HINTER EINER WAF.
+#
+# TLS, Zertifikat und Zugriffskontrolle übernimmt die WAF. SecurityFeed läuft
+# als einfacher HTTP-Dienst auf Port 8000; die WAF leitet
+# https://security.komtur.org dorthin weiter.
+#
+# Start (aus diesem Verzeichnis):
+#   docker compose up -d --build
+#
+# Wichtig: Port 8000 per Firewall NUR für die WAF-IP freigeben, z. B.:
+#   sudo ufw allow from <WAF-IP> to any port 8000 proto tcp
+
+services:
+  securityfeed:
+    build: ..
+    restart: unless-stopped
+    ports:
+      # Auf allen Interfaces lauschen und den Zugriff per Firewall auf die
+      # WAF beschränken. Alternativ direkt an die DMZ-IP binden:
+      #   "10.0.0.5:8000:8000"
+      - "8000:8000"
+    volumes:
+      - ../data:/app/data
+    environment:
+      - SECURITYFEED_DATA_DIR=/app/data
+      - SECURITYFEED_HOST=0.0.0.0
+      - SECURITYFEED_PORT=8000
+      - TZ=Europe/Berlin
+      - NVD_API_KEY=${NVD_API_KEY:-}
+      # Optionaler App-eigener Passwortschutz (Defense in Depth), falls die WAF
+      # keinen eigenen Auth macht. Leer = kein Schutz.
+      - SECURITYFEED_USER=${SECURITYFEED_USER:-}
+      - SECURITYFEED_PASS=${SECURITYFEED_PASS:-}

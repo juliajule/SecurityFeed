@@ -18,6 +18,9 @@ DB_PATH = os.path.join(DATA_DIR, "securityfeed.sqlite")
 OUTPUT_HTML = os.path.join(DATA_DIR, "index.html")
 
 # Nur für den Server-/Docker-Betrieb (serve.py) relevant.
+# Bind-Adresse: hinter einem Reverse-Proxy auf 127.0.0.1 setzen, damit die
+# App nicht direkt aus dem Internet erreichbar ist.
+HOST = os.environ.get("SECURITYFEED_HOST", "0.0.0.0")
 PORT = int(os.environ.get("SECURITYFEED_PORT", "8000"))
 SCHEDULE_HOUR = int(os.environ.get("SECURITYFEED_SCHEDULE_HOUR", "6"))
 SCHEDULE_MINUTE = int(os.environ.get("SECURITYFEED_SCHEDULE_MINUTE", "30"))
@@ -26,6 +29,9 @@ SCHEDULE_MINUTE = int(os.environ.get("SECURITYFEED_SCHEDULE_MINUTE", "30"))
 # Empfohlen, sobald die Seite aus dem Internet erreichbar ist.
 AUTH_USER = os.environ.get("SECURITYFEED_USER", "")
 AUTH_PASS = os.environ.get("SECURITYFEED_PASS", "")
+
+# Mindestabstand zwischen manuellen Refresh-Aufrufen (Sekunden), gegen Missbrauch.
+REFRESH_COOLDOWN_SECONDS = int(os.environ.get("SECURITYFEED_REFRESH_COOLDOWN", "60"))
 
 # ---------------------------------------------------------------------------
 # Schwellenwerte für die Einordnung
